@@ -1,4 +1,18 @@
-# What I found inside Stampede's platform
+<p align="center">
+  <a href="https://benjaminb.xyz/articles/stampede"><img src="thumb.png" alt="What I found inside Stampede's platform" width="100%"></a>
+</p>
+
+<h1 align="center">What I found inside Stampede's platform</h1>
+
+<p align="center">
+  <a href="https://benjaminb.xyz/articles/stampede"><b>Read the article on benjaminb.xyz →</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://benjamin-bloch.github.io/stampede-security-review/">GitHub Pages version</a>
+</p>
+
+<p align="center"><sub>Security · 21 December 2026 · Benjamin Bloch</sub></p>
+
+---
 
 **A good-faith security review of Stampede, the hospitality platform behind thousands of UK bars, pubs and clubs, found four access-control issues that a free trial account could reach — including a platform-wide staff directory with password hashes and the guest records of other venues.**
 
