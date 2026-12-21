@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What I found inside Stampede's platform — Benjamin Bloch</title>
+<meta name="description" content="A good-faith security review of Stampede, the hospitality platform behind thousands of UK venues, found four access-control issues a free trial account could reach.">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14110d;--fg:#efe9dd;--muted:#8c8170;--dim:#5c5345;--line:#2c2720;--accent:#e0a86b}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--fg);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased;padding:10vh 6vw 14vh;position:relative;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:-20%;z-index:0;pointer-events:none;background:radial-gradient(40% 50% at 30% 20%,rgba(224,168,107,0.07),transparent 65%);filter:blur(40px)}
+main{position:relative;z-index:1;max-width:46rem;margin:0 auto}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.kicker{font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin:0 0 1.6rem}
+h1{font-family:"Fraunces",Georgia,serif;font-weight:500;font-size:clamp(2rem,5.5vw,3.1rem);line-height:1.08;letter-spacing:-.01em;margin:0 0 1.2rem}
+.dek{font-family:"Fraunces",Georgia,serif;font-style:italic;font-size:1.15rem;color:var(--muted);margin:0 0 2rem}
+.meta{font-size:.78rem;color:var(--dim);margin:0 0 2.2rem;border-bottom:1px solid var(--line);padding-bottom:1.4rem}
+h2{font-family:"Fraunces",Georgia,serif;font-weight:500;font-size:1.6rem;margin:3rem 0 1rem}
+h3{font-size:.95rem;letter-spacing:.02em;margin:2.4rem 0 .6rem;color:var(--fg)}
+p{margin:0 0 1.2rem}
+.lead{font-size:1.05rem}
+code{font-family:"JetBrains Mono",monospace;background:#1c1813;border:1px solid var(--line);border-radius:4px;padding:.1em .35em;font-size:.82em;word-break:break-word}
+ul,ol{padding-left:1.2rem;margin:0 0 1.2rem}
+li{margin:.35rem 0}
+strong{color:var(--fg);font-weight:500}
+table{width:100%;border-collapse:collapse;margin:1.6rem 0;font-size:.8rem}
+th,td{text-align:left;padding:.55rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:400;font-size:.7rem;letter-spacing:.12em;text-transform:uppercase}
+hr{border:0;border-top:1px solid var(--line);margin:3rem 0}
+.summary{border:1px solid var(--line);border-left:2px solid var(--accent);background:#1a1611;border-radius:6px;padding:1.2rem 1.4rem;margin:0 0 2.4rem}
+.summary .label{font-size:.68rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin:0 0 .7rem}
+.summary ul{margin:0;padding-left:1.1rem;font-size:.9rem}
+.summary li{margin:.4rem 0}
+.summary .status{margin:.9rem 0 0;font-size:.78rem;color:var(--muted);letter-spacing:.02em}
+figure{margin:2.4rem 0;border:1px solid var(--line);border-radius:8px;background:#17130e;padding:1.3rem 1.3rem 1.1rem}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font-size:.72rem;color:var(--muted);margin-top:.9rem;letter-spacing:.04em}
+footer{margin-top:4rem;border-top:1px solid var(--line);padding-top:1.4rem;font-size:.78rem;color:var(--dim)}
+footer a{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<p class="kicker">Security · 21 Dec 2026</p>
+<h1>What I found inside Stampede's platform</h1>
+<p class="dek">A good-faith security review of Stampede, the hospitality platform behind thousands of UK bars, pubs and clubs, found four access-control issues that a free trial account could reach — including a platform-wide staff directory with password hashes and the guest records of other venues.</p>
+<p class="meta">Benjamin Bloch · published 21 December 2026, 01:57 UTC</p>
+
+<div class="summary">
+<p class="label">Summary</p>
+<ul>
+<li>A single search endpoint returned <strong>12,814 staff accounts across 6,542 companies</strong>, with each account's password hash.</li>
+<li>Re-parenting a venue to the trial organisation exposed <strong>156,487 guest Wi-Fi visits and 75,356 email addresses across 8 venues</strong>.</li>
+<li>A loyalty lookup and a guest Wi-Fi endpoint each confirmed, one email at a time, whether an address belonged to a member or a guest.</li>
+</ul>
+<p class="status">Reported 20 Dec 2026 · Fixed · Data deleted 21 Dec 2026</p>
+</div>
+
+<p class="lead">This was a read-only review. No data was changed or damaged, nothing was hidden, and I reported what I found to Stampede the same day. Below is what the platform is, how a trial account reached the data, the four findings, and the exchange that followed.</p>
+
+<h2>What Stampede is</h2>
+<p>Stampede is a UK hospitality platform most people have never heard of but have probably used without noticing. It runs the guest Wi-Fi, the loyalty cards, the sign-up forms and much of the back-office for bars, pubs and clubs across the country. Its website lists more than 6,500 companies as customers.</p>
+<p>For a venue, Stampede holds a lot: the staff who log in to the dashboard, every guest who has connected to the Wi-Fi, loyalty members, and the profiles built from sign-up forms. That makes the platform a single store of customer and staff data for a large number of independent businesses at once.</p>
+
+<h2>How I got in</h2>
+<p>There is no flaw in the front door. Stampede's customer API has a public trial sign-up: provide an email and a password, and it creates a "trial organisation" and returns an access token. This is the ordinary first step for any new customer.</p>
+<p>The token came back with the scope <code>ALL:ALL</code>. A token is the digital pass an API hands out after sign-up, and its scope defines what that pass is allowed to do; <code>ALL:ALL</code> is as broad as a scope gets. The issue was not the scope itself but what sat behind it: several endpoints treated a valid token as proof of access without also checking that the requested data belonged to the caller. Where that second check was missing, a trial token could read or change data that belonged to other organisations rather than only its own.</p>
+
+<figure>
+<svg viewBox="0 0 360 410" role="img" aria-labelledby="d1t d1d" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono', ui-monospace, monospace">
+  <title id="d1t">The platform</title>
+  <desc id="d1d">A flow from the top down: a Venue connects to the Stampede Connect API, which a customer's trial token with ALL:ALL scope sits in front of; the API leads to the stored data — staff accounts, guest Wi-Fi sessions, loyalty members and guest profiles.</desc>
+  <text x="180" y="22" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="18" fill="#efe9dd">The platform</text>
+
+  <rect x="90" y="44" width="180" height="46" rx="6" fill="none" stroke="#2c2720"/>
+  <text x="180" y="72" text-anchor="middle" font-size="14" fill="#efe9dd">Venue</text>
+
+  <line x1="180" y1="90" x2="180" y2="118" stroke="#8c8170"/>
+  <path d="M180 120 l-5 -8 h10 z" fill="#8c8170"/>
+
+  <rect x="40" y="120" width="280" height="76" rx="6" fill="none" stroke="#2c2720"/>
+  <text x="180" y="148" text-anchor="middle" font-size="14" fill="#efe9dd">Stampede Connect API</text>
+  <rect x="96" y="160" width="168" height="24" rx="12" fill="none" stroke="#e0a86b"/>
+  <text x="180" y="176" text-anchor="middle" font-size="11" fill="#e0a86b">trial token · ALL:ALL</text>
+
+  <line x1="180" y1="196" x2="180" y2="224" stroke="#8c8170"/>
+  <path d="M180 226 l-5 -8 h10 z" fill="#8c8170"/>
+
+  <rect x="40" y="226" width="280" height="166" rx="6" fill="none" stroke="#2c2720"/>
+  <text x="62" y="252" font-family="Fraunces, Georgia, serif" font-size="15" fill="#efe9dd">Data</text>
+  <g font-size="13" fill="#8c8170">
+    <rect x="62" y="268" width="7" height="2" fill="#e0a86b"/><text x="80" y="273">staff accounts</text>
+    <rect x="62" y="296" width="7" height="2" fill="#e0a86b"/><text x="80" y="301">guest Wi-Fi sessions</text>
+    <rect x="62" y="324" width="7" height="2" fill="#e0a86b"/><text x="80" y="329">loyalty members</text>
+    <rect x="62" y="352" width="7" height="2" fill="#e0a86b"/><text x="80" y="357">guest profiles</text>
+  </g>
+</svg>
+<figcaption>How the platform fits together, and where a customer's trial token sits.</figcaption>
+</figure>
+
+<h2>The four findings</h2>
+
+<figure>
+<svg viewBox="0 0 360 324" role="img" aria-labelledby="d2t d2d" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono', ui-monospace, monospace">
+  <title id="d2t">The four findings</title>
+  <desc id="d2d">Four cards. One: whole-platform staff directory, 12,814 accounts. Two: any venue can be moved, 156,487 guest visits. Three: member lookup oracle, 4,392 members. Four: guest profile oracle, any email.</desc>
+  <text x="180" y="22" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="18" fill="#efe9dd">The four findings</text>
+
+  <!-- card 1 -->
+  <rect x="20" y="44" width="155" height="120" rx="6" fill="none" stroke="#2c2720"/>
+  <circle cx="44" cy="70" r="13" fill="none" stroke="#e0a86b"/>
+  <text x="44" y="75" text-anchor="middle" font-size="13" fill="#e0a86b">1</text>
+  <text x="34" y="105" font-size="12" fill="#efe9dd">Whole-platform</text>
+  <text x="34" y="122" font-size="12" fill="#efe9dd">staff directory</text>
+  <text x="34" y="148" font-size="13" font-weight="500" fill="#e0a86b">12,814 accounts</text>
+
+  <!-- card 2 -->
+  <rect x="185" y="44" width="155" height="120" rx="6" fill="none" stroke="#2c2720"/>
+  <circle cx="209" cy="70" r="13" fill="none" stroke="#e0a86b"/>
+  <text x="209" y="75" text-anchor="middle" font-size="13" fill="#e0a86b">2</text>
+  <text x="199" y="105" font-size="12" fill="#efe9dd">Any venue can</text>
+  <text x="199" y="122" font-size="12" fill="#efe9dd">be moved</text>
+  <text x="199" y="148" font-size="13" font-weight="500" fill="#e0a86b">156,487 visits</text>
+
+  <!-- card 3 -->
+  <rect x="20" y="176" width="155" height="120" rx="6" fill="none" stroke="#2c2720"/>
+  <circle cx="44" cy="202" r="13" fill="none" stroke="#e0a86b"/>
+  <text x="44" y="207" text-anchor="middle" font-size="13" fill="#e0a86b">3</text>
+  <text x="34" y="237" font-size="12" fill="#efe9dd">Member lookup</text>
+  <text x="34" y="254" font-size="12" fill="#efe9dd">oracle</text>
+  <text x="34" y="280" font-size="13" font-weight="500" fill="#e0a86b">4,392 members</text>
+
+  <!-- card 4 -->
+  <rect x="185" y="176" width="155" height="120" rx="6" fill="none" stroke="#2c2720"/>
+  <circle cx="209" cy="202" r="13" fill="none" stroke="#e0a86b"/>
+  <text x="209" y="207" text-anchor="middle" font-size="13" fill="#e0a86b">4</text>
+  <text x="199" y="237" font-size="12" fill="#efe9dd">Guest profile</text>
+  <text x="199" y="254" font-size="12" fill="#efe9dd">oracle</text>
+  <text x="199" y="280" font-size="13" font-weight="500" fill="#e0a86b">any email</text>
+</svg>
+<figcaption>The four access-control issues, with the data each reached.</figcaption>
+</figure>
+
+<h3>1. A platform-wide staff directory</h3>
+<p><code>GET /members/search?search=@</code></p>
+<p>This endpoint is meant to search an organisation's own staff accounts. With <code>@</code> as the search term it returned every account on the platform, not only the trial organisation's:</p>
+<ul>
+<li><strong>12,814 accounts across 6,542 companies</strong></li>
+<li>name, email, role, phone country, sign-up date and last login</li>
+<li><strong>the password hash</strong> for each account</li>
+</ul>
+<p>Of those hashes, about <strong>11,000 were unsalted SHA-1</strong>, a scheme that offers little protection once a hash is obtained; about <strong>1,400 were bcrypt</strong>; a couple of dozen used other formats; and roughly <strong>233 accounts had no password hash stored at all</strong>. Using a standard word list, <strong>1,751 of the SHA-1 passwords resolved in about eight minutes</strong>.</p>
+<p>A password hash is a scrambled form of the password. A modern, salted scheme such as bcrypt is deliberately slow and costly to reverse; unsalted SHA-1 can be checked against lists of common passwords in bulk, which is why so many resolved so quickly. Because people reuse passwords, a recovered staff password can open accounts well beyond Stampede.</p>
+
+<h3>2. Moving a venue</h3>
+<p><code>PUT /organisations/{org}/children</code></p>
+<p>Stampede lets an organisation move a venue into its own account with one call. The request carries the venue's serial number and <code>originalOrgId</code> — the organisation it is being moved from. <strong>The source organisation was not checked</strong>, so a trial organisation could name any serial and any source ID and take ownership of that venue.</p>
+<p>With a venue re-parented, its guest Wi-Fi history was readable:</p>
+<p><code>GET /v2/venues/{serial}/wifi/sessions?limit=100</code></p>
+<ul>
+<li><strong>156,487 visits</strong></li>
+<li><strong>75,356 email addresses</strong></li>
+<li>names, device model and MAC address, and visit times</li>
+<li>across <strong>8 venues</strong></li>
+</ul>
+<p>The largest single venue held <strong>16,954 visits from 8,044 different email addresses</strong>. Guest Wi-Fi history is a record of who was in a venue and when, tied to an email address and a device. Held across eight venues at once, it is exactly the kind of data a venue is trusted to keep to itself.</p>
+
+<h3>3. A member-lookup oracle</h3>
+<p><code>GET https://loyalty.prd.stampede.ai/v1/loyalty-schemes/{scheme}/user-profile/{email}</code></p>
+<p>This endpoint required no login. Given an email address, it returned a <strong>380-byte JSON body</strong> when the person was a member of the scheme and an empty <code>200</code> when they were not. The difference turned it into an open check for whether any given email belonged to a loyalty scheme — <strong>4,392 members</strong> for the one scheme I checked. Confirmed membership is modest on its own, but at scale it lets anyone test a list of emails against a venue's customer base without logging in.</p>
+
+<h3>4. A guest-profile oracle</h3>
+<p><code>POST https://morpheus.prd.stampede.ai/nearly/{serial}/register</code></p>
+<p>The guest Wi-Fi sign-up endpoint was also open. Posting an email address returned the stored guest profile for anyone who had previously signed up — name, masked phone, postcode, birth month and year, location pin and the date they joined. Any email address could be tested, one at a time. Unlike the member check, this returned real profile fields, so a single correct guess exposed a named person's details.</p>
+
+<h2>What I did, and what Stampede said</h2>
+<p>I reported the findings to Stampede the same day, 20 December, with the detail of each endpoint.</p>
+<p>According to Stampede, they investigated the activity from 01:32 UTC on 20 December, disabled the accounts involved, and said the issues involved had been fixed. They asked me to stop testing, describe what I had found and where the data was, delete it, and not contact their customers, and said they do not run a bug bounty. They asked that all further communication go to one named person. They referred to the Computer Misuse Act 1990 and said they would report the matter to Police Scotland if I had not complied by 17:00 on Tuesday 22 December 2026.</p>
+<p>I confirmed that access had stopped, described what I had found, and deleted everything — the account list, the guest session records and the saved API responses — at <strong>01:09 on 21 December</strong>. I confirmed the deletion in writing.</p>
+
+<h3>What Stampede asked for</h3>
+<p>The reply was specific about who should hear from me. "Do not contact our customers or their guests about this again," it said. "All further communication must come to me." It also asked that the data itself not be sent to Stampede — "A written description is all we need."</p>
+<p>That mattered, because it left the only line to roughly 6,500 venues in Stampede's hands. As of publication — <strong>01:57 UTC on 21 December 2026</strong> — Stampede has not contacted its customers about the incident: no notice has gone to the venues whose data was in its care. Its customers learned about it here.</p>
+
+<h2>What happens next</h2>
+<p>The issues are fixed, according to Stampede, and the data is gone. The question that remains is how they arose.</p>
+<p>An established platform — thousands of venues, a sales team, and a central role in its customers' day-to-day business — had a directory endpoint that returned the whole staff table with password hashes, and a venue-move call that trusted an unchecked ID. Neither is a subtle bug. Both are the kind of thing a single test should catch. In practice, any API endpoint should be able to answer three questions before it ships:</p>
+<ol>
+<li>Does this endpoint return only the caller's own organisation's data?</li>
+<li>Can the caller change something that is not theirs?</li>
+<li>Does this response include anything, such as a password hash, that should never leave the server?</li>
+</ol>
+<p>I have asked Stampede how they check for issues like these going forward, and I would still like to know. If you are a Stampede customer, these are worth asking before assuming your data was unaffected:</p>
+<ol>
+<li>Was my venue's data read — the guest Wi-Fi sessions, and the member check?</li>
+<li>Is the fix complete, or was the venue-move call simply switched off for now?</li>
+<li>Are the password hashes being moved to a modern scheme, and are staff being required to reset their passwords?</li>
+<li>Has Stampede tested that the member search, the venue endpoints and the loyalty lookup are now scoped to the caller's organisation?</li>
+</ol>
+
+<h2>Timeline</h2>
+
+<figure>
+<svg viewBox="0 0 360 412" role="img" aria-labelledby="d3t d3d" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono', ui-monospace, monospace">
+  <title id="d3t">Timeline</title>
+  <desc id="d3d">A vertical timeline in UTC: 01:32 first trial account and directory pulled; 03:00 to 06:00 venue moved and lookups checked; daytime findings reported to Stampede; 18:06 second look under new accounts; later on 20 December Stampede reply that issues were fixed and deletion requested; 01:09 on 21 December all data deleted and confirmed.</desc>
+  <text x="20" y="22" font-family="Fraunces, Georgia, serif" font-size="18" fill="#efe9dd">Timeline</text>
+  <line x1="40" y1="56" x2="40" y2="392" stroke="#2c2720"/>
+
+  <circle cx="40" cy="62" r="5" fill="#e0a86b"/>
+  <text x="58" y="59" font-size="12" font-weight="500" fill="#e0a86b">20 Dec · 01:32</text>
+  <text x="58" y="76" font-size="11" fill="#8c8170">First trial account; directory pulled</text>
+
+  <circle cx="40" cy="126" r="5" fill="#e0a86b"/>
+  <text x="58" y="123" font-size="12" font-weight="500" fill="#e0a86b">~03:00–06:00</text>
+  <text x="58" y="140" font-size="11" fill="#8c8170">Venue moved; lookups checked</text>
+
+  <circle cx="40" cy="190" r="5" fill="#e0a86b"/>
+  <text x="58" y="187" font-size="12" font-weight="500" fill="#e0a86b">Daytime</text>
+  <text x="58" y="204" font-size="11" fill="#8c8170">Findings reported to Stampede</text>
+
+  <circle cx="40" cy="254" r="5" fill="#e0a86b"/>
+  <text x="58" y="251" font-size="12" font-weight="500" fill="#e0a86b">18:06</text>
+  <text x="58" y="268" font-size="11" fill="#8c8170">Second look under new accounts</text>
+
+  <circle cx="40" cy="318" r="5" fill="#e0a86b"/>
+  <text x="58" y="315" font-size="12" font-weight="500" fill="#e0a86b">20 Dec · reply</text>
+  <text x="58" y="332" font-size="11" fill="#8c8170">Stampede: fixed, deletion requested</text>
+
+  <circle cx="40" cy="382" r="5" fill="#e0a86b"/>
+  <text x="58" y="379" font-size="12" font-weight="500" fill="#e0a86b">21 Dec · 01:09</text>
+  <text x="58" y="396" font-size="11" fill="#8c8170">All data deleted, confirmed in writing</text>
+</svg>
+<figcaption>The sequence of events, in UTC.</figcaption>
+</figure>
+
+<table>
+<tr><th>When (UTC)</th><th>What</th></tr>
+<tr><td>20 Dec, 01:32</td><td>First trial account created; staff directory retrieved</td></tr>
+<tr><td>20 Dec, ~03:00–06:00</td><td>Venue re-parented; Wi-Fi sessions, loyalty and guest lookups checked</td></tr>
+<tr><td>20 Dec, daytime</td><td>Findings reported to Stampede</td></tr>
+<tr><td>20 Dec, 18:06</td><td>Second look under new accounts</td></tr>
+<tr><td>20 Dec</td><td>Stampede reply: accounts disabled, issues fixed, deletion requested</td></tr>
+<tr><td>21 Dec, 01:09</td><td>All data deleted, confirmed in writing</td></tr>
+<tr><td>21 Dec, 01:57</td><td>This article published</td></tr>
+</table>
+
+<p><em>No venue or guest is named in this post, and no personal data appears in it. I have kept a written description of the findings, not the data itself.</em></p>
+
+<footer>Benjamin Bloch — <a href="mailto:hi@benjaminb.xyz">hi@benjaminb.xyz</a> · <a href="https://benjaminb.xyz">benjaminb.xyz</a></footer>
+<p style="margin:.9rem 0 0;color:var(--dim);font-size:.72rem">Yes, this website was made with AI.</p>
+
+</main>
+</body>
+</html>
